@@ -1,0 +1,31 @@
+# Normalização de fim-de-linha — causa-raiz do "working tree sujo" fantasma (T8).
+# Sem isto, core.autocrlf=true faz `git status` listar dezenas de arquivos como
+# modificados com `git diff` VAZIO, e todo ciclo do PO Infra perde tempo auditando
+# um drift que não existe.
+* text=auto
+
+# Web/entregáveis: conteúdo canônico LF no repo (GitHub Pages serve igual).
+*.html   text eol=lf
+*.css    text eol=lf
+*.js     text eol=lf
+*.json   text eol=lf
+*.md     text eol=lf
+*.csv    text eol=lf
+*.xml    text eol=lf
+*.svg    text eol=lf
+*.py     text eol=lf
+*.yml    text eol=lf
+*.yaml   text eol=lf
+
+# Binários: nunca tocar.
+*.png    binary
+*.jpg    binary
+*.jpeg   binary
+*.gif    binary
+*.webp   binary
+*.ico    binary
+*.pdf    binary
+*.mp4    binary
+*.woff   binary
+*.woff2  binary
+*.ttf    binary
