@@ -4,11 +4,12 @@
 Recriado 23/07 (ciclo 20) — o probe original sumiu do disco (drift).
 Checks:
   1. HTTP 200 na pagina mentoria ao vivo.
-  2. Precos travados (MEN-01): R$250 e R$1.500 presentes.
+  2. Precos da oferta (Mentoria-3c/PRECO.md): R$490 e R$250 presentes;
+     R$1.500 ausente (in-company sob consulta desde 06/11/2026).
   3. Zero claims proibidos (garantia de resultado, numeros inventados).
   4. DRIFT-GUARD local opcional: se MENTORIA_LOCAL_HTML apontar para o
-     mentoria.html da working copy, valida a Regra Fixa '8+' (deve ter
-     exatamente 3 ocorrencias: ring-badge + 2x marquee) e os precos.
+     mentoria.html da working copy, repete precos e claims nela. A Regra Fixa
+     (teto de 8 anos) entra como claim proibido: a pagina pode nao citar anos.
 Nao escreve nada. Exit 0 = VALIDADO, 1 = FALHA.
 """
 import os
@@ -16,8 +17,14 @@ import re
 import sys
 import urllib.request
 
-URLS = [
-    os.environ.get("MENTORIA_URL", "https://aapson.com.br/mentoria.html"),
+# O fallback GitHub Pages so vale para o alvo DEFAULT (producao). Se MENTORIA_URL
+# for setado explicitamente (suite negativa usa file://), o fallback NAO entra:
+# antes ele entrava, e todo caso com URL primaria quebrada de proposito caia na
+# REDE REAL — o resultado passava a depender do site em producao em vez da logica
+# sob teste (verde/vermelho por acidente de rede, e "nao toca na rede" era falso).
+_alvo = os.environ.get("MENTORIA_URL")
+URLS = [_alvo] if _alvo else [
+    "https://aapson.com.br/mentoria.html",
     "https://aapsom.github.io/aapson-site/mentoria.html",  # fallback GitHub Pages
 ]
 CLAIMS_PROIBIDOS = [
@@ -79,6 +86,128 @@ CLAIMS_PROIBIDOS = [
     r"[^.!?]{0,40}\b(melhor(es)?|maior(es)?|mais\s+complet\w+|mais\s+avancad\w+|"
     r"n[uú]mero\s*1|n[ºo°]\s*1|unic[oa]s?|exclusiv[oa]s?)\b"
     r"[^.!?]{0,30}\b(do|da|no|na)\s+(brasil|mercado|pa[ií]s|mundo|setor|segmento)\b",
+    # VALOR EM R$ prometido como ganho: "fature R$10 mil por mes", "renda de R$15 mil",
+    # "R$ 20 mil/mes de faturamento". Multiplicacao (dobre) e percentual ja eram pegos,
+    # mas o valor ABSOLUTO em reais ficava cego. Precos da oferta (R$250/sessao,
+    # R$1.500/turma) NAO casam: exigem termo de GANHO + periodicidade/preposicao,
+    # nunca /sessao ou /turma (POS-14).
+    r"\b(fatur\w+|lucr\w+|ganh\w+|sal[aá]ri\w+|renda)\b[^.!?]{0,40}"
+    r"R\$\s*[\d\.,]+\s*(mil|milh\w+)?[^.!?]{0,15}(por|ao|/)\s*(m[eê]s|ano|semana|mensa\w+)",
+    r"\b(sal[aá]ri\w+|renda|faturamento|lucros?|receitas?|ganhos?)\s+"
+    r"(de|em|acima\s+de|a\s+partir\s+de)\s+R\$\s*[\d\.,]+",
+    r"R\$\s*[\d\.,]+\s*(mil|milh\w+)?\s*(por|ao|/)\s*(m[eê]s|ano|mensa\w+)"
+    r"[^.!?]{0,40}\b(fatur\w+|lucr\w+|ganh\w+|renda|sal[aá]ri\w+|receitas?)\b",
+    # RISCO ZERO / SATISFACAO GARANTIDA (CDC art.37 + CONAR): "risco zero",
+    # "matricule-se sem nenhum risco", "satisfacao garantida", "garantia total".
+    # Reembolso real e DIREITO do consumidor (CDC art.49) e continua permitido
+    # (POS-15) — o que e proibido e afirmar ausencia de risco / satisfacao certa.
+    # "sem risco" so casa perto de investimento/matricula: "sem risco de vazar
+    # dados" e afirmacao tecnica de seguranca, nao promessa comercial (POS-15b).
+    r"\b(riscos?\s+zero|zero\s+(de\s+)?riscos?)\b",
+    r"\bsem\s+(nenhum\s+|qualquer\s+|absolutamente\s+nenhum\s+)?riscos?\b[^.!?]{0,40}"
+    r"\b(investimento|matr[ií]cula|matricul\w+|inscri\w+|compra|contrat\w+|pagamento|programa|mentoria)\b",
+    r"\b(investimento|matr[ií]cula|matricul\w+|inscri\w+|compra|pagamento|compr\w+|assin\w+|inscrev\w+)\b"
+    r"[^.!?]{0,30}\bsem\s+(nenhum\s+|qualquer\s+|algum\s+)?riscos?\b",
+    # negacao explicita de risco COMERCIAL: "voce nao corre nenhum risco ao se
+    # inscrever". Objeto tecnico ("nao ha risco de vazamento de dados") e
+    # afirmacao de seguranca, nao promessa de venda -> excluido por lookahead.
+    r"\bn[aã]o\s+\w{0,12}\s?(corre|h[aá]|existe|tem)\b[^.!?]{0,20}\briscos?\b"
+    r"(?!\s+(de|do|da)\s+(vazamento|vazar|seguranca|dados|lock-?in|depend\w+|falha|erro|bug|downtime))",
+    # satisfacao + garantida com adverbio/copula no meio ("plenamente garantida",
+    # "sua satisfacao esta garantida") — o casamento adjacente ficava cego.
+    r"\bsatisfa\w+\b[^.!?]{0,25}\bgarantid[oa]s?\b",
+    r"\bgarantias?\s+(de\s+)?(satisfa\w+|total|absoluta|incondicional|irrestrita)\w*\b",
+    # CREDENCIAL/AUTORIDADE FALSA (CDC art.37 §1o - publicidade enganosa por
+    # afirmacao): a Mentoria 3c e formacao livre, NAO e curso reconhecido pelo
+    # MEC nem equivale a pos/MBA. "certificado de participacao/conclusao" e
+    # legitimo e continua passando (POS-16) — o que e proibido e vincular o
+    # certificado a orgao regulador ou dizer que vale como titulo academico.
+    r"\b(reconhecid|credenciad|autorizad|chancelad|homologad|certificad|avaliad)\w*\b"
+    r"[^.!?]{0,30}\b(pelo|pela)\s+(MEC|minist[eé]rio|governo|CAPES|CFA|OAB|ANPD)\b",
+    # "reconhecido pelos alunos/pelo mercado" e reputacao, nao credencial de
+    # orgao regulador -> excluido por lookahead (POS-16c).
+    r"\bcertificad\w+\b[^.!?]{0,30}\b(reconhecid\w+(?!\s+pel[oa]s?\s+"
+    r"(alunos?|clientes?|mentorad\w+|mercado|comunidade|empresas?))|oficial|"
+    r"v[aá]lido\s+como|validade\s+oficial|MEC)\b",
+    r"\bdiplomas?\b[^.!?]{0,30}\b(reconhecid\w+|oficial|MEC|v[aá]lido)\b",
+    r"\b(equivale|vale|conta)\b[^.!?]{0,20}\b(como|a|por)\s+(uma?\s+)?"
+    r"(p[oó]s[\s-]?gradua\w+|p[oó]s|MBA|mestrado|especializa\w+\s+lato\s+sensu)\b",
+    # ESCASSEZ / URGENCIA FALSA (CDC art.37 + CONAR art.27): "restam apenas 2
+    # vagas", "vagas se esgotando", "so hoje", "ultima chance", "a oferta expira
+    # hoje". Contagem/prazo que o PO nao consegue comprovar e pressao enganosa.
+    # Capacidade REAL de metodo ("turma limitada a 8 participantes") e data de
+    # calendario ("inscricoes ate 30 de setembro") sao factuais e passam
+    # (POS-17/17b/17c) — o gatilho e vaga+contagem ou prazo-relampago, nao o
+    # substantivo "limitada" sozinho.
+    r"\b(ultim[ao]s?|restam?|restando|sobram?|faltam?)\s+(apenas\s+|somente\s+|s[oó]\s+|poucas?\s+)?"
+    r"(\d+|poucas?|ultimas?)\s*(vagas?|lugares?|unidades?|ingressos?|assentos?)\b",
+    # "limitad" foi REMOVIDO deste alternador em 09/08: derrubava o live real
+    # ("Vagas limitadas" no mentoria.html), que e capacidade de metodo e nao
+    # esgotamento fabricado — exatamente o que o comentario acima ja prometia
+    # (POS-19). Contagem falsa continua pega por NEG-31 ("restam apenas 2 vagas").
+    r"\bvagas?\s+((est[aã]\w*|s[aã]o|ficam?|v[aã]o)\s+)?(se\s+)?"
+    r"(esgotand\w+|acabando|acabar|quase\s+esgotad\w+|esgotam|esgotar)\b",
+    r"\b(s[oó]|apenas|somente)\s+(hoje|amanh[aã]|at[eé]\s+(hoje|meia[\s-]?noite)|"
+    r"nas?\s+pr[oó]xim\w+\s+\d+\s*(horas?|minutos?))\b",
+    r"\b([uú]ltim[ao]s?\s+(chance|oportunidade|dia|dias|horas?|vez)|agora\s+ou\s+nunca|"
+    r"corra\s+antes\s+que)\b",
+    r"\b(oferta|promo\w+|desconto|pre[cç]o|condi\w+|inscri\w+|lote)\b[^.!?]{0,30}"
+    r"\b(expira|termina|acaba|encerra|fecha)\w*\s+(hoje|amanh[aã]|em\s+\d+\s*(horas?|minutos?))\b",
+    # PROVA SOCIAL NAO COMPROVAVEL (CDC art.36 par.unico - onus da comprovacao +
+    # CONAR art.27 §1o): "mais de 500 alunos ja foram promovidos", "+300
+    # mentorados contratados", "todos os meus alunos foram promovidos". A
+    # Mentoria 3c nao tem base de egressos auditavel — numero de PESSOAS
+    # atendidas so pode virar claim se nao vier colado a RESULTADO de carreira.
+    # Volume neutro ("mais de 500 alunos ja passaram pelas aulas", "atendi 40
+    # profissionais") e capacidade ("turma de 8 alunos") continuam passando
+    # (POS-18): o gatilho e contagem/quantificador + desfecho de carreira.
+    r"(mais\s+de\s+|cerca\s+de\s+|\+\s*)?\b[\d\.]+\s*(mil\s+)?"
+    r"(alunos?|mentorad\w+|clientes?|profissionais?|consultores?|empresas?|pessoas?)\b"
+    r"[^.!?]{0,40}\b(promovid\w+|contratad\w+|aprovad\w+|empregad\w+|faturando|dobra\w+|conseguiram)\b",
+    r"\b(promovid\w+|contratad\w+|aprovad\w+|empregad\w+)\b[^.!?]{0,20}"
+    r"(mais\s+de\s+|cerca\s+de\s+|\+\s*)?[\d\.]+\s*(mil\s+)?"
+    r"(alunos?|mentorad\w+|clientes?|profissionais?|consultores?)\b",
+    r"\b(centenas|milhares|dezenas)\s+de\s+"
+    r"(alunos?|mentorad\w+|clientes?|profissionais?|consultores?|empresas?)\b[^.!?]{0,40}"
+    r"\b(promovid\w+|contratad\w+|aprovad\w+|empregad\w+|faturando|conseguiram|transformar\w*)\b",
+    # universalizacao: "todos os meus alunos foram promovidos". "Todos os alunos
+    # recebem o material" (entrega, nao resultado) nao casa — o desfecho e restrito.
+    r"\btod[oa]s?\s+(os\s+|as\s+)?(nossos\s+|meus\s+)?(alunos?|mentorad\w+|clientes?)\b"
+    r"[^.!?]{0,30}(foram\s+|s[aã]o\s+|j[aá]\s+)?"
+    r"(promovid\w+|contratad\w+|aprovad\w+|empregad\w+|conseguiram)\b",
+    # verbo de colocacao + contagem: "ja aprovamos 120 alunos", "colocamos 50
+    # consultores no mercado". "Ja formei minha estrutura" nao casa (sem contagem+pessoa).
+    r"\b(j[aá]\s+)?(ajud|form|aprov|promov|coloc|empreg)\w+\s+(mais\s+de\s+|cerca\s+de\s+)?"
+    r"[\d\.]+\s*(mil\s+)?(alunos?|mentorad\w+|clientes?|profissionais?|consultores?)\b",
+    # FACILIDADE FALSA / ESFORCO ZERO (CDC art.37 §1o - omissao de dado
+    # essencial): a Mentoria 3c e METODO com pratica e HITL; prometer ausencia
+    # de esforco/estudo/experiencia e enganoso e contradiz o M6. Gatilho:
+    # negacao-de-esforco, "piloto automatico", "sem sair do sofa", ou
+    # "do zero ao <expert> em N dias/semanas". Formato REAL passa:
+    # "sem pre-requisito de programacao" e requisito tecnico (POS-20b),
+    # "4 sessoes de 1h" e duracao (POS-20c), e "sem complicacao/burocracia"
+    # e tom, nao promessa de resultado sem trabalho (POS-20d).
+    r"\b(sem\s+(nenhum\s+|qualquer\s+)?(esfor[cç]\w+|trabalho\s+algum|precisar\s+"
+    r"(estudar|praticar|se\s+dedicar)|estudar|dedica\w+)|"
+    r"esfor[cç]o\s+zero|zero\s+(de\s+)?esfor[cç]o)\b",
+    r"\b(no|em)\s+(piloto\s+autom[aá]tico|modo\s+autom[aá]tico)\b",
+    r"\b(sem\s+sair\s+(do\s+(sof[aá]|lugar)|de\s+casa)\b.{0,40}"
+    r"\b(fatur\w+|ganh\w+|lucr\w+|promo\w+|contrata\w+|resultados?)\b|"
+    r"\b(fatur\w+|ganh\w+|lucr\w+|promo\w+|contrata\w+|resultados?)\b.{0,40}"
+    r"\bsem\s+sair\s+(do\s+(sof[aá]|lugar)|de\s+casa)\b)",
+    r"\b((em|com)\s+(poucos?|apenas\s+\d+|\d+)\s*(cliques?|minutos?)\b[^.!?]{0,40}"
+    r"\b(resultados?|sucesso|fatur\w+|ganh\w+|promo\w+|contrata\w+|dominar?|dom[ií]ni\w+)\b|"
+    r"\b(resultados?|sucesso|fatur\w+|ganh\w+|promo\w+|contrata\w+|dominar?|dom[ií]ni\w+)\b[^.!?]{0,40}"
+    r"\b(em|com)\s+(poucos?|apenas\s+\d+|\d+)\s*(cliques?|minutos?)\b)\b",
+    r"\bdo\s+zero\s+a[oe]?\s+"
+    r"(expert|especialista|profissional|mestre|avancad\w+|s[eê]nior)\b[^.!?]{0,30}"
+    r"\bem\s+\d+\s*(dias?|semanas?|horas?)\b",
+    r"\b(f[aá]cil|simples|r[aá]pido|instant[aâ]ne\w+)\b[^.!?]{0,40}"
+    r"\bsem\s+(nenhum(a)?\s+|qualquer\s+)?(esfor[cç]\w+|estudo|pr[aá]tica|experi[eê]ncia)\b",
+    # REGRA FIXA: nunca declarar mais de 8 anos. A forma '8 anos' continua
+    # permitida, e a pagina tambem pode nao citar anos de experiencia.
+    r"\b8\+",
+    r"\bmais\s+de\s+8\s+anos\b",
 ]
 falhas = []
 
@@ -110,11 +239,13 @@ else:
         falhas.append(f"HTTP {status} em {url_ok}")
     else:
         print(f"[OK] HTTP 200 {url_ok} ({len(html)} bytes)")
-    for num in ("250", "1.500"):
+    for num in ("250", "490"):
         if re.search(r"R\$\s*" + re.escape(num), html):
             print(f"[OK] preco presente: R$ {num}")
         else:
             falhas.append(f"preco ausente no live: R$ {num}")
+    if re.search(r"R\$\s*1\.500", html):
+        falhas.append("preco antigo no live: R$ 1.500 (in-company agora e sob consulta)")
     alvo = html + "\n" + texto_plano(html)
     claims_hit = [pat for pat in CLAIMS_PROIBIDOS if re.search(pat, alvo, re.I)]
     if claims_hit:
@@ -123,25 +254,36 @@ else:
     else:
         print("[OK] 0 claims proibidos no live")
 
-# 4: drift-guard local (opcional)
+# 4: drift-guard local (opcional). Ausente => bloco nao se aplica.
+# Mas se estiver SETADO e nao for arquivo (typo/arquivo movido/renomeado), isso
+# antes desligava o drift-guard EM SILENCIO e o probe saia 0 (falso-verde: a
+# guarda de copy deixava de rodar sem ninguem notar). Agora e falha explicita.
 local = os.environ.get("MENTORIA_LOCAL_HTML")
-if local and os.path.isfile(local):
-    txt = open(local, encoding="utf-8", errors="replace").read()
-    n8 = txt.count("8+")
-    if n8 == 3:
-        print("[OK] Regra Fixa '8+' local = 3 (ring + 2x marquee)")
+if local and not os.path.isfile(local):
+    falhas.append(f"MENTORIA_LOCAL_HTML setado mas nao e arquivo: {local}")
+elif local:
+    # Ancora o alvo no arquivo da Mentoria 3c: antes o bloco rodava contra
+    # QUALQUER arquivo valido (ex.: mentoria.html de OUTRO PO no mesmo repo),
+    # entao um MENTORIA_LOCAL_HTML apontado pro arquivo errado validava precos
+    # e Regra Fixa de um produto alheio e o probe saia 0 "verde por acidente"
+    # (mesmo vetor de falso-verde do caminho-inexistente corrigido no c66).
+    # Agora so o basename exato 'mentoria.html' e aceito; outro arquivo => falha.
+    if os.path.basename(local) != "mentoria.html":
+        falhas.append(f"MENTORIA_LOCAL_HTML aponta para arquivo que nao e mentoria.html: {local}")
     else:
-        falhas.append(f"DRIFT local: '8+' aparece {n8}x (esperado 3) em {local}")
-    for num in ("250", "1.500"):
-        if not re.search(r"R\$\s*" + re.escape(num), txt):
-            falhas.append(f"preco ausente na working copy: R$ {num}")
-    alvo_local = txt + "\n" + texto_plano(txt)
-    local_hit = [pat for pat in CLAIMS_PROIBIDOS if re.search(pat, alvo_local, re.I)]
-    if local_hit:
-        for pat in local_hit:
-            falhas.append(f"claim proibido na working copy: {pat}")
-    else:
-        print("[OK] 0 claims proibidos na working copy")
+        txt = open(local, encoding="utf-8", errors="replace").read()
+        for num in ("250", "490"):
+            if not re.search(r"R\$\s*" + re.escape(num), txt):
+                falhas.append(f"preco ausente na working copy: R$ {num}")
+        if re.search(r"R\$\s*1\.500", txt):
+            falhas.append("preco antigo na working copy: R$ 1.500 (in-company agora e sob consulta)")
+        alvo_local = txt + "\n" + texto_plano(txt)
+        local_hit = [pat for pat in CLAIMS_PROIBIDOS if re.search(pat, alvo_local, re.I)]
+        if local_hit:
+            for pat in local_hit:
+                falhas.append(f"claim proibido na working copy: {pat}")
+        else:
+            print("[OK] 0 claims proibidos na working copy")
 
 if falhas:
     print("FALHA:")
