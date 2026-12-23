@@ -6,6 +6,8 @@ Checks:
   1. HTTP 200 na pagina mentoria ao vivo.
   2. Precos da oferta (Mentoria-3c/PRECO.md): R$490 e R$250 presentes;
      R$1.500 ausente (in-company sob consulta desde 06/11/2026).
+     Excecao: com o curso "em preparacao" e valor "ainda nao definido", o R$490
+     da turma antiga tem de estar AUSENTE; o R$250 do 1:1 continua exigido.
   3. Zero claims proibidos (garantia de resultado, numeros inventados).
   4. DRIFT-GUARD local opcional: se MENTORIA_LOCAL_HTML apontar para o
      mentoria.html da working copy, repete precos e claims nela. A Regra Fixa
@@ -222,6 +224,13 @@ def texto_plano(s):
 
 # 1+2+3: live (tenta cada URL; primeira que responder vale)
 html, status, url_ok, last_err = None, None, None, None
+def em_preparacao(txt):
+    """Curso anunciado sem preco: exige as DUAS marcas, para um texto solto nao desligar a checagem."""
+    plano = texto_plano(txt)
+    return bool(re.search(r"em prepara[cç][aã]o", plano, re.I)
+                and re.search(r"valor ainda n[aã]o definid", plano, re.I))
+
+
 for URL in URLS:
     try:
         req = urllib.request.Request(URL, headers={"User-Agent": "aapson-probe/1.0"})
@@ -240,7 +249,13 @@ else:
     else:
         print(f"[OK] HTTP 200 {url_ok} ({len(html)} bytes)")
     for num in ("250", "490"):
-        if re.search(r"R\$\s*" + re.escape(num), html):
+        tem = re.search(r"R\$\s*" + re.escape(num), html)
+        if num == "490" and em_preparacao(html):
+            if tem:
+                falhas.append("live diz que o valor nao esta definido, mas mostra R$ 490")
+            else:
+                print("[OK] curso em preparacao, sem R$ 490 da turma antiga")
+        elif tem:
             print(f"[OK] preco presente: R$ {num}")
         else:
             falhas.append(f"preco ausente no live: R$ {num}")
@@ -273,7 +288,11 @@ elif local:
     else:
         txt = open(local, encoding="utf-8", errors="replace").read()
         for num in ("250", "490"):
-            if not re.search(r"R\$\s*" + re.escape(num), txt):
+            tem = re.search(r"R\$\s*" + re.escape(num), txt)
+            if num == "490" and em_preparacao(txt):
+                if tem:
+                    falhas.append("working copy diz que o valor nao esta definido, mas mostra R$ 490")
+            elif not tem:
                 falhas.append(f"preco ausente na working copy: R$ {num}")
         if re.search(r"R\$\s*1\.500", txt):
             falhas.append("preco antigo na working copy: R$ 1.500 (in-company agora e sob consulta)")

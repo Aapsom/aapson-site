@@ -187,6 +187,10 @@ CASOS = [
     ("POS-20c '4 sessoes de 1h' (duracao, nao facilidade)", BASE_OK.replace("Mentoria IA.", "Mentoria IA. Sao 4 sessoes de 1h cada, com tarefas."), 0),
     ("POS-20d 'sem burocracia na inscricao' (tom, nao resultado)", BASE_OK.replace("Mentoria IA.", "Mentoria IA. Inscricao sem burocracia."), 0),
     ("POS-20e 'do zero ao seu primeiro agente' (entregavel, nao titulo)", BASE_OK.replace("Mentoria IA.", "Mentoria IA: do zero ao seu primeiro agente em 4 sessoes."), 0),
+    ("POS-22 curso em preparacao sem R$490", "<html><body>Curso gravado, em preparação. Data e valor ainda não definidos. 1:1 R$250.</body></html>", 0),
+    ("NEG-47 em preparacao com R$490 da turma antiga", "<html><body>Curso gravado, em preparação. Data e valor ainda não definidos. R$490. 1:1 R$250.</body></html>", 1),
+    ("NEG-48 em preparacao sem o R$250 do 1:1", "<html><body>Curso gravado, em preparação. Data e valor ainda não definidos.</body></html>", 1),
+    ("NEG-49 so 'em preparacao', sem dizer que falta o valor", "<html><body>Curso em preparação. 1:1 R$250.</body></html>", 1),
     ("POS-1 html limpo", BASE_OK, 0),
 ]
 
